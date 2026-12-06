@@ -4,23 +4,160 @@ import { regions } from './regions.js';
 import { createCanvasRenderer } from './canvas-renderer.js';
 
 const get = id => document.getElementById(id);
-const stateButtons = [...document.querySelectorAll('[data-state]')];
 const regionButtons = new Map();
-const states = {
-  resting: {
-    description: 'During this run the participant had no assigned language task.',
-    legend: 'Blue areas on the 3D model show positive correlation with the posterior midline seed (r = 0.14–0.30+).',
-    lower: .14, upper: .30, slice: 'Resting-state slice'
+const tabs = [get('predict-tab'), get('inspect-tab')];
+const spots = {
+  highlighted: {
+    vertex: 9192,
+    title: 'Blue spot · front-left surface',
+    observation: 'The estimated fMRI signal was stronger here when the participant read metaphors.',
+    interpretation: 'The map shows where the signal differed for this person. To think about why, compare this observation with what researchers have learned about language.'
   },
-  verbal: {
-    description: 'The participant read literal, metaphorical, and absurd Spanish phrases and answered yes-or-no questions.',
-    legend: 'Blue areas on the 3D model show the estimated BOLD response to metaphors minus literal phrases (0.75–3.0+ percentage points).',
-    lower: .75, upper: 3, slice: 'Metaphor-task slice · run 1'
+  unhighlighted: {
+    vertex: 5033,
+    title: 'Gray spot · farther back on the left',
+    observation: 'At this spot, the map doesn’t show a stronger signal for metaphors.',
+    interpretation: 'It could still have responded during both reading tasks.'
   }
 };
+const displayMinimum = .75;
+const displayMaximum = 3;
+const recorded = new Set();
 let selectedRegion;
-let selectedState = 'resting';
+let selectedSpot;
+let comparisonVisible = false;
+let modelTask;
+let placeMarker = () => {};
 let updateModel = () => {};
+
+function openTab(tab) {
+  for (const button of tabs) {
+    const active = button === tab;
+    button.setAttribute('aria-selected', String(active));
+    button.tabIndex = active ? 0 : -1;
+    get(button.getAttribute('aria-controls')).hidden = !active;
+  }
+  if (tab === get('inspect-tab')) {
+    const prediction = get('prediction').value.trim();
+    const note = get('prediction-note');
+    note.textContent = prediction ? 'Your prediction: ' + prediction : 'You can visit Predict to record what you expect before revealing the map.';
+    modelTask ??= startModel().catch(error => {
+      console.error(error);
+      get('loading').textContent = 'The 3D brain couldn’t load. You can still read and record both observations.';
+    });
+  }
+}
+
+for (const tab of tabs) {
+  tab.addEventListener('click', () => openTab(tab));
+  tab.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[1] : tabs.find(button => button !== tab);
+    openTab(next);
+    next.focus();
+  });
+}
+
+const predictPanels = [...document.querySelectorAll('[data-predict-panel]')];
+const predictSteps = [...document.querySelectorAll('[data-predict-step]')];
+let furthestPredictStep = 0;
+
+function openPredictStep(index) {
+  furthestPredictStep = Math.max(furthestPredictStep, index);
+  predictPanels.forEach((panel, step) => { panel.hidden = step !== index; });
+  predictSteps.forEach((button, step) => {
+    button.disabled = step > furthestPredictStep;
+    if (step === index) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  });
+  predictPanels[index].querySelector('h1, h2').focus();
+}
+for (const button of document.querySelectorAll('[data-go-to], [data-predict-step]')) {
+  button.addEventListener('click', () => {
+    openPredictStep(Number(button.dataset.goTo ?? button.dataset.predictStep));
+  });
+}
+
+get('plan').addEventListener('submit', event => {
+  event.preventDefault();
+  const feedback = get('plan-feedback');
+  if (get('independent').value !== 'phrase') {
+    feedback.textContent = 'Look at what changes between the two groups of phrases.';
+    get('independent').focus();
+    return;
+  }
+  if (get('dependent').value !== 'bold') {
+    feedback.textContent = 'Look for the signal measured by fMRI.';
+    get('dependent').focus();
+    return;
+  }
+  const blank = ['hypothesis', 'prediction'].map(get).find(field => !field.value.trim());
+  if (blank) {
+    feedback.textContent = 'Write a hypothesis and a prediction to complete your plan.';
+    blank.focus();
+    return;
+  }
+  feedback.textContent = '';
+  openTab(get('inspect-tab'));
+  get('inspect-tab').focus();
+});
+
+function showSpot(id) {
+  selectedSpot = id;
+  for (const key of Object.keys(spots)) get(key).setAttribute('aria-pressed', String(key === id));
+  const card = get('observation');
+  const spot = spots[id];
+  const title = document.createElement('h3');
+  const observation = document.createElement('p');
+  const interpretation = document.createElement('p');
+  title.textContent = spot.title;
+  observation.textContent = spot.observation;
+  interpretation.textContent = spot.interpretation;
+  card.replaceChildren(title, observation, interpretation);
+  card.hidden = false;
+  get('region-context').hidden = id !== 'highlighted';
+  get('record').hidden = false;
+  get('record').disabled = recorded.has(id);
+  get('record').textContent = recorded.has(id) ? 'Saved to notebook' : 'Add to notebook';
+  get('record-status').textContent = '';
+  placeMarker();
+  updateModel();
+}
+
+get('comparison').addEventListener('click', () => {
+  comparisonVisible = !comparisonVisible;
+  const button = get('comparison');
+  button.setAttribute('aria-pressed', String(comparisonVisible));
+  button.textContent = comparisonVisible ? 'Hide the color layer' : 'Reveal the differences';
+  get('map-guide').hidden = !comparisonVisible;
+  for (const id of Object.keys(spots)) get(id).disabled = !comparisonVisible;
+  if (comparisonVisible && selectedSpot) {
+    showSpot(selectedSpot);
+  } else {
+    get('observation').hidden = true;
+    get('region-context').hidden = true;
+    get('record').hidden = true;
+    get('record-status').textContent = '';
+    updateModel();
+  }
+});
+for (const id of Object.keys(spots)) get(id).addEventListener('click', () => showSpot(id));
+
+get('record').addEventListener('click', () => {
+  if (!selectedSpot || recorded.has(selectedSpot)) return;
+  recorded.add(selectedSpot);
+  const spot = spots[selectedSpot];
+  const note = document.createElement('li');
+  const title = document.createElement('strong');
+  title.textContent = spot.title;
+  note.append(title, document.createTextNode(spot.observation));
+  get('notes').append(note);
+  get('empty-notes').hidden = true;
+  get('record').disabled = true;
+  get('record').textContent = 'Saved to notebook';
+  get('record-status').textContent = 'Observation saved.';
+});
 
 function showRegion(id) {
   if (id === selectedRegion) return;
@@ -43,21 +180,6 @@ function showRegion(id) {
     label.append(input, ' ' + option);
     return label;
   }));
-  updateModel();
-}
-
-function showState(id) {
-  selectedState = id;
-  for (const button of stateButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.state === id));
-  }
-  get('description').textContent = states[id].description;
-  get('legend').textContent = states[id].legend;
-  get('scores').hidden = id !== 'verbal';
-  get('scan-resting').hidden = id !== 'resting';
-  get('scan-verbal').hidden = id !== 'verbal';
-  get('scan-caption').textContent = states[id].slice;
-  updateModel();
 }
 
 for (const [id, region] of Object.entries(regions)) {
@@ -68,7 +190,6 @@ for (const [id, region] of Object.entries(regions)) {
   get('region-buttons').append(button);
   regionButtons.set(id, button);
 }
-for (const button of stateButtons) button.addEventListener('click', () => showState(button.dataset.state));
 get('quiz').addEventListener('change', () => { get('feedback').textContent = ''; });
 get('quiz').addEventListener('submit', event => {
   event.preventDefault();
@@ -80,7 +201,6 @@ get('quiz').addEventListener('submit', event => {
     : 'Try again. Review the region explanation for a hint.';
 });
 showRegion('cerebrum');
-showState('resting');
 
 async function startModel() {
   const stage = get('stage');
@@ -124,38 +244,14 @@ async function startModel() {
   fill.position.set(100, 70, 140);
   scene.add(fill);
 
+  const marker = new THREE.Mesh(
+    new THREE.RingGeometry(2.1, 3.2, 28),
+    new THREE.MeshBasicMaterial({ color: '#8b4312' })
+  );
+  marker.renderOrder = 1;
+  marker.visible = false;
+  scene.add(marker);
   const markers = [];
-  const markerGeometry = new THREE.RingGeometry(2.1, 3.2, 28);
-  const markerHitGeometry = new THREE.CircleGeometry(5, 24);
-  const markerHitMaterial = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-  const landmarks = [
-    ['frontal', -48, 49, 42], ['temporal', -65, -16, 6],
-    ['parietal', -45, -38, 65], ['occipital', -21, -76, 23],
-    ['cerebellum', -34, -62, -28], ['stem', -7, -22, -37],
-    ['frontal', 48, 49, 42], ['temporal', 65, -16, 6],
-    ['parietal', 45, -38, 65], ['occipital', 21, -76, 23]
-  ];
-  for (const [id, x, y, z] of landmarks) {
-    const wanted = world(x, y, z);
-    let best = Infinity;
-    let nearest;
-    for (let i = 0; i < vertices.length; i += 3) {
-      a.fromArray(vertices, i);
-      const distance = a.distanceToSquared(wanted);
-      if (distance < best) {
-        best = distance;
-        nearest = i / 3;
-      }
-    }
-    const marker = new THREE.Mesh(markerGeometry, new THREE.MeshBasicMaterial({ color: '#c0c0c0' }));
-    const hitArea = new THREE.Mesh(markerHitGeometry, markerHitMaterial);
-    marker.add(hitArea);
-    const surfaceNormal = new THREE.Vector3().fromBufferAttribute(geometry.attributes.normal, nearest);
-    marker.position.fromBufferAttribute(geometry.attributes.position, nearest).addScaledVector(surfaceNormal, 2.5);
-    marker.userData.region = id;
-    markers.push(marker);
-    scene.add(marker);
-  }
 
   let renderer;
   try {
@@ -174,28 +270,33 @@ async function startModel() {
 
 
   const draw = () => {
-    for (const marker of markers) marker.quaternion.copy(camera.quaternion);
+    marker.quaternion.copy(camera.quaternion);
     renderer.render(scene, camera);
   };
   controls.addEventListener('change', draw);
+
+  placeMarker = () => {
+    if (!selectedSpot) return;
+    const index = spots[selectedSpot].vertex;
+    marker.position.fromBufferAttribute(geometry.attributes.position, index);
+    marker.position.x -= 1.5;
+  };
+
   updateModel = () => {
-    const state = states[selectedState];
     const tissue = new THREE.Color('#838383');
     const groove = new THREE.Color('#383838');
     const hot = new THREE.Color('#289bff');
     const tint = new THREE.Color();
-    const curvature = model.curvature;
-    model[selectedState].forEach((value, i) => {
-      const fraction = THREE.MathUtils.clamp((value - state.lower) / (state.upper - state.lower), 0, 1);
-      const sulcus = THREE.MathUtils.clamp(.19 + curvature[i] * .15, .04, .34);
+    model.verbal.forEach((value, i) => {
+      const fraction = comparisonVisible
+        ? THREE.MathUtils.clamp((value - displayMinimum) / (displayMaximum - displayMinimum), 0, 1)
+        : 0;
+      const sulcus = THREE.MathUtils.clamp(.19 + model.curvature[i] * .15, .04, .34);
       tint.copy(tissue).lerp(groove, sulcus).lerp(hot, .94 * Math.sqrt(fraction)).toArray(colors, i * 3);
     });
     geometry.attributes.color.needsUpdate = true;
-    for (const marker of markers) {
-      const selected = marker.userData.region === selectedRegion;
-      marker.material.color.set(selected ? '#ffffff' : '#bababa');
-      marker.scale.setScalar(selected ? 1.32 : 1);
-    }
+    marker.visible = comparisonVisible && Boolean(selectedSpot);
+    markers.splice(0, markers.length, ...(marker.visible ? [marker] : []));
     draw();
   };
 
@@ -208,7 +309,7 @@ async function startModel() {
   }
 
   function reset() {
-    camera.position.set(-279, 37, -42).multiplyScalar(Math.max(1, 1 / camera.aspect));
+    camera.position.set(-279, 0, 0).multiplyScalar(Math.max(1, 1 / camera.aspect));
     controls.target.set(0, 0, 0);
     controls.update();
   }
@@ -228,39 +329,10 @@ async function startModel() {
     });
   }
 
-  let pointerStart;
-  const ray = new THREE.Raycaster();
-  renderer.domElement.addEventListener('pointerdown', event => {
-    pointerStart = [event.clientX, event.clientY];
-  });
-  renderer.domElement.addEventListener('pointerup', event => {
-    if (!pointerStart || Math.hypot(event.clientX - pointerStart[0], event.clientY - pointerStart[1]) > 5) return;
-    const rect = renderer.domElement.getBoundingClientRect();
-    ray.setFromCamera(new THREE.Vector2(
-      (event.clientX - rect.left) / rect.width * 2 - 1,
-      1 - (event.clientY - rect.top) / rect.height * 2
-    ), camera);
-    const hit = ray.intersectObjects([brain, ...markers], true)[0];
-    if (!hit) return;
-    const region = hit.object.userData.region || hit.object.parent?.userData.region;
-    if (region) {
-      showRegion(region);
-    } else {
-      const closest = markers.reduce((best, marker) =>
-        marker.position.distanceToSquared(hit.point) < best.position.distanceToSquared(hit.point) ? marker : best
-      );
-      if (closest.position.distanceTo(hit.point) < 13) showRegion(closest.userData.region);
-    }
-  });
-
   new ResizeObserver(resize).observe(stage);
   resize();
   reset();
+  if (comparisonVisible && selectedSpot) placeMarker();
   updateModel();
   get('loading').hidden = true;
 }
-
-startModel().catch(error => {
-  console.error(error);
-  get('loading').textContent = 'The 3D view could not load. The region buttons and quiz are still available.';
-});

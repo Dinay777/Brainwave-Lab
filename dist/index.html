@@ -2,54 +2,162 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Rotate a 3D brain model, explore its anatomy, and compare resting and metaphor-task fMRI data.">
-<title>fMRI Explorer</title>
+<meta name="color-scheme" content="only light">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A guided fMRI investigation for high school students.">
+<title>Brainwave Lab · The metaphor experiment</title>
 <link rel="stylesheet" href="./style.css">
 <script type="importmap">{"imports":{"three":"./three.js"}}</script>
 </head>
 <body>
-<header><div class="wrap"><h1>fMRI Explorer</h1><p>Brain anatomy and language pragmatics</p></div></header>
-<main class="wrap">
-  <section class="viewer" aria-labelledby="brain-title">
-    <div class="viewer-head"><div><h2 id="brain-title">3D brain model</h2><p>Drag to rotate. Scroll or pinch to zoom. Select a ring to explore a region.</p></div><button id="reset" type="button">Reset view</button></div>
-    <div class="scan-display">
-    <div id="stage" aria-label="Interactive grayscale 3D brain">
-      <p id="loading" role="status">Loading the brain model…</p>
-      <div class="camera" role="group" aria-label="Model camera">
-        <button type="button" data-camera="left" aria-label="Rotate left">↶</button><button type="button" data-camera="right" aria-label="Rotate right">↷</button>
-        <button type="button" data-camera="out" aria-label="Zoom out">−</button><button type="button" data-camera="in" aria-label="Zoom in">+</button>
+<header class="masthead">
+  <div class="wrap masthead-inner">
+    <p class="brand">Brainwave Lab</p>
+    <nav aria-label="Lab steps">
+      <div class="tabs" role="tablist" aria-label="Investigation">
+        <button id="predict-tab" type="button" role="tab" aria-selected="true" aria-controls="predict">1. Predict</button>
+        <button id="inspect-tab" type="button" role="tab" aria-selected="false" aria-controls="inspect" tabindex="-1">2. Inspect</button>
       </div>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <section id="predict" role="tabpanel" aria-labelledby="predict-tab">
+    <div class="predict-progress" aria-label="Predict progress">
+      <button type="button" data-predict-step="0" aria-current="step">The scan</button>
+      <button type="button" data-predict-step="1" disabled>The reading task</button>
+      <button type="button" data-predict-step="2" disabled>Your prediction</button>
     </div>
-    <figure class="scan-slice">
-      <img id="scan-resting" src="./resting-slice.png" alt="Axial mean BOLD image from the resting-state fMRI run">
-      <img id="scan-verbal" src="./verbal-slice.png" alt="Axial mean BOLD image from the first metaphor-task fMRI run" hidden>
-      <figcaption><strong id="scan-caption">Resting-state slice</strong><span>Mean BOLD image intensity · sub-064</span></figcaption>
-    </figure>
+
+    <div class="predict-lead" data-predict-panel>
+      <div class="intro">
+        <p class="experiment-name">The metaphor experiment</p>
+        <h1 tabindex="-1">Can a brain scan give us a clue about how we read?</h1>
+        <p>You’ll use an image from a real study to investigate how the brain responds to literal phrases and metaphors.</p>
+        <div class="signal-note">
+          <h2>How fMRI gives us a clue</h2>
+          <p>Functional MRI (fMRI) takes a series of brain images. When brain activity changes, nearby blood flow and oxygen levels can change. Those changes affect the MRI signal. Scientists call this signal <strong>BOLD</strong> (blood oxygenation level dependent). It’s an indirect clue about brain activity.</p>
+          <a href="https://fmriserver.ucsd.edu/Research/whatisfmri.html">How fMRI works · UC San Diego</a>
+        </div>
+        <button class="primary" type="button" data-go-to="1">See what the participant did</button>
+      </div>
+      <figure class="study-scan">
+        <div class="scan-image"><img src="./verbal-slice.png" alt="Grayscale cross-section of one participant’s brain, averaged from a run in the reading study"></div>
+        <figcaption><strong>A real image from the study</strong><p>This slice averages images taken during one reading session. In Inspect, you’ll see a map that compares the two types of phrases.</p></figcaption>
+      </figure>
     </div>
-    <div id="region-buttons" class="controls" role="group" aria-label="Brain regions"></div>
+
+    <div class="predict-narrow card" data-predict-panel hidden>
+      <h2 tabindex="-1">Same task, different kinds of phrases</h2>
+      <p>While the scanner took images, the participant read Spanish phrases and judged whether each one made sense. Try these English practice examples.</p>
+      <div class="phrase-pair">
+        <div class="phrase"><strong>Literal</strong><p>“A stone sculpture”</p><span>The sculpture is actually made of stone.</span></div>
+        <div class="phrase"><strong>Metaphorical</strong><p>“A heart of stone”</p><span>The person is unfeeling.</span></div>
+      </div>
+      <div class="signal-note"><strong>What your team will compare</strong><p>Using scans already collected, you’ll look for places where the BOLD signal was stronger during metaphor reading than during literal reading.</p></div>
+      <div class="step-actions"><button type="button" data-go-to="0">Back</button><button class="primary" type="button" data-go-to="2">Plan my experiment</button></div>
+    </div>
+
+    <form id="plan" class="predict-narrow card" data-predict-panel hidden>
+      <h2 tabindex="-1">Plan your comparison</h2>
+      <p class="muted">Think back to what the participant did and what the scanner picked up.</p>
+      <div class="variables">
+        <label for="independent">What changes between the two groups of trials?
+          <span>Independent variable</span>
+          <select id="independent" required>
+            <option value="">Choose one</option>
+            <option value="region">Which part of the brain we look at</option>
+            <option value="phrase">Whether the phrase is literal or metaphorical</option>
+          </select>
+        </label>
+        <label for="dependent">What signal are you comparing?
+          <span>Dependent variable</span>
+          <select id="dependent" required>
+            <option value="">Choose one</option>
+            <option value="bold">The fMRI signal (BOLD)</option>
+            <option value="time">How long the scan lasted</option>
+          </select>
+        </label>
+      </div>
+      <label for="hypothesis">What’s your hypothesis?
+        <span>Tell us whether you expect a difference and why.</span>
+        <textarea id="hypothesis" rows="2" required placeholder="I expect the responses to differ / be similar because…"></textarea>
+      </label>
+      <label for="prediction">What do you predict you’ll see?
+        <span>For example, will any spots show a stronger signal for metaphors?</span>
+        <textarea id="prediction" rows="2" required placeholder="On the brain map, I expect…"></textarea>
+      </label>
+      <p id="plan-feedback" class="feedback" role="status"></p>
+      <div class="step-actions"><button type="button" data-go-to="1">Back</button><button class="primary" type="submit">Save and inspect</button></div>
+    </form>
   </section>
-  <section class="details" aria-labelledby="detail-title">
-    <h2 id="detail-title">Region explanation</h2>
-    <div aria-live="polite" aria-atomic="true"><p id="location" class="location"></p><h3 id="name"></h3><p id="explanation"></p><p id="example"></p></div>
-  </section>
-  <section aria-labelledby="quiz-title">
-    <h2 id="quiz-title">Check your understanding</h2>
-    <form id="quiz"><fieldset><legend id="question"></legend><div id="answers"></div></fieldset><button class="primary">Check answer</button><p id="feedback" role="status"></p></form>
-  </section>
-  <section aria-labelledby="study-title">
-    <h2 id="study-title">Experiment state</h2>
-    <div class="controls" role="group" aria-label="Experiment state">
-      <button type="button" data-state="resting" aria-pressed="true">Resting</button>
-      <button type="button" data-state="verbal" aria-pressed="false">Verbal</button>
+
+  <section id="inspect" role="tabpanel" aria-labelledby="inspect-tab" hidden>
+    <div class="inspect-intro">
+      <h2>Where was the signal stronger?</h2>
+      <p>Look for places where the signal was stronger when the same person read metaphors than when they read literal phrases.</p>
     </div>
-    <div aria-live="polite" aria-atomic="true">
-      <p id="description"></p><p id="legend"></p>
-      <div id="scores" hidden><strong>Mean task accuracy · 28 participants</strong><ul><li>Literal phrases <b>96.4%</b></li><li>Metaphorical phrases <b>81.4%</b></li><li>Absurd phrases <b>75.4%</b></li></ul></div>
+    <div id="prediction-note" class="prediction-note" aria-live="polite"></div>
+    <div class="inspect-grid">
+      <div class="card viewer">
+        <div class="viewer-head">
+          <div><h2>Brain map</h2><p class="muted">Drag to rotate. Scroll or pinch to zoom.</p></div>
+          <button id="reset" type="button">Reset view</button>
+        </div>
+        <div id="stage" aria-label="Interactive 3D brain">
+          <p id="loading" role="status">Loading the brain model…</p>
+          <div class="camera" role="group" aria-label="Brain view controls">
+            <button type="button" data-camera="left" aria-label="Rotate left">↶</button>
+            <button type="button" data-camera="right" aria-label="Rotate right">↷</button>
+            <button type="button" data-camera="out" aria-label="Zoom out">−</button>
+            <button type="button" data-camera="in" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+        <div class="map-caption"><span>Reference brain · Reset view shows the left side</span><span>One participant · Exploratory map</span></div>
+      </div>
+
+      <aside class="card evidence" aria-labelledby="evidence-title">
+        <h2 id="evidence-title">Find a difference</h2>
+        <p>The gray brain gives you a surface to look at. Turn on the color layer to see where the two reading tasks differed.</p>
+        <button id="comparison" class="primary" type="button" aria-pressed="false">Reveal the differences</button>
+        <div id="map-guide" hidden>
+          <p class="legend"><span class="swatch" aria-hidden="true"></span><span><strong>Blue = stronger signal for metaphors</strong><br>At a blue spot, the estimated fMRI signal was stronger for metaphors than for literal phrases. The map only colors differences above its display cutoff.</span></p>
+          <p class="spot-instruction">Mark a blue spot and a gray spot. Both are on the left side. Use Reset view if you need to find them again.</p>
+          <div class="spot-controls" role="group" aria-label="Observation spots">
+            <button id="highlighted" type="button" aria-pressed="false" disabled>Mark a blue spot</button>
+            <button id="unhighlighted" type="button" aria-pressed="false" disabled>Mark a gray spot</button>
+          </div>
+        </div>
+        <div id="observation" class="observation" aria-live="polite" hidden></div>
+        <button id="record" type="button" hidden>Add to notebook</button>
+        <p id="record-status" class="feedback" role="status"></p>
+        <details id="region-context" class="region-context" hidden>
+          <summary>What does the front-left brain do during reading?</summary>
+          <p>Parts of the left frontal cortex help us work out what words mean in context. In a separate fMRI experiment, researchers saw a stronger response in the left inferior frontal cortex for metaphors and suggested it may help with interpreting meaning.</p>
+          <p>That gives us an idea to investigate. The marker here gives an approximate location, and this participant’s map alone can’t tell us what caused the difference.</p>
+          <a href="https://pubmed.ncbi.nlm.nih.gov/17662699/">Metaphor fMRI study</a>
+        </details>
+      </aside>
     </div>
-    <details><summary>How the model was made</summary><p>The cortical folds come from FreeSurfer’s fsaverage5 reference surface. The participant’s fMRI values are approximately mapped onto that surface for display. The lower structures and functional values come from one resting run and two metaphor-task runs for participant sub-064. The resting map uses a posterior midline seed. The verbal map averages the metaphor-minus-literal contrast estimated separately for each task run from the published event timings.</p><p>The display highlights the strongest positive values on the visible surface. These exploratory single-participant maps use simple detrending and smoothing without motion correction or statistical significance testing. Region markers are approximate teaching labels.</p></details>
-    <a class="source" href="https://surfer.nmr.mgh.harvard.edu/fswiki/FsAverage">FreeSurfer reference anatomy</a><br>
-    <a class="source" href="https://openneuro.org/datasets/ds003481/versions/1.0.4">OpenNeuro Pragmatic Language dataset</a>
+
+    <div class="card notebook">
+      <h2>Lab notebook</h2>
+      <p id="empty-notes" class="muted">Your saved observations will appear here.</p>
+      <ul id="notes"></ul>
+    </div>
+
+    <details class="card supporting">
+      <summary>Research and map notes</summary>
+      <p>The overlay uses two reading-task runs from participant sub-064 in the OpenNeuro Pragmatic Language dataset. Values are approximately mapped onto a FreeSurfer reference brain. The display highlights positive differences above a visualization cutoff, without statistical significance testing or motion correction.</p>
+      <p>In a separate fMRI experiment, researchers found a greater response to metaphors in part of the left frontal cortex. They suggested that this could relate to interpreting meaning. The observation marker in this lab is an approximate surface location.</p>
+      <p><a href="https://openneuro.org/datasets/ds003481/versions/1.0.4">OpenNeuro dataset</a> · <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8248681/">Study methods</a> · <a href="https://pubmed.ncbi.nlm.nih.gov/17662699/">Metaphor fMRI study</a> · <a href="https://surfer.nmr.mgh.harvard.edu/fswiki/FsAverage">Reference brain</a></p>
+    </details>
+    <details class="card supporting">
+      <summary>Explore anatomy</summary>
+      <div id="region-buttons" class="region-controls" aria-label="Brain regions"></div>
+      <div class="anatomy-detail" aria-live="polite"><h3 id="name"></h3><p id="location" class="muted"></p><p id="explanation"></p><p id="example"></p></div>
+      <form id="quiz"><fieldset><legend id="question"></legend><div id="answers"></div></fieldset><button type="submit">Check answer</button><p id="feedback" role="status"></p></form>
+    </details>
   </section>
 </main>
 <script type="module" src="./app.js"></script>
